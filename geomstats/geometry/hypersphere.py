@@ -692,86 +692,50 @@ class HypersphereMetric(RiemannianMetric):
         second_term = scalarvecmul(inner_ac, tangent_vec_b)
         return first_term - second_term
 
-    def _normalization_factor_odd_dim(self, variances):
-        """Compute the normalization factor - odd dimension."""
-        dim = self._space.dim
-        half_dim = int((dim + 1) / 2)
-        area = 2 * gs.pi**half_dim / math.factorial(half_dim - 1)
-        comb = gs.comb(dim - 1, half_dim - 1)
-
-        erf_arg = gs.sqrt(variances / 2) * gs.pi
-        first_term = (
-            area
-            / (2**dim - 1)
-            * comb
-            * gs.sqrt(gs.pi / (2 * variances))
-            * gs.erf(erf_arg)
-        )
-
-        def summand(k):
-            exp_arg = -((dim - 1 - 2 * k) ** 2) / 2 / variances
-            erf_arg_2 = (gs.pi * variances - (dim - 1 - 2 * k) * 1j) / gs.sqrt(
-                2 * variances
-            )
-            sign = (-1.0) ** k
-            comb_2 = gs.comb(k, dim - 1)
-            return sign * comb_2 * gs.exp(exp_arg) * gs.real(gs.erf(erf_arg_2))
-
-        if half_dim > 2:
-            sum_term = gs.sum(gs.stack([summand(k)] for k in range(half_dim - 2)))
-        else:
-            sum_term = summand(0)
-        coef = area / 2 / erf_arg * gs.pi**0.5 * (-1.0) ** (half_dim - 1)
-
-        return first_term + coef / 2 ** (dim - 2) * sum_term
-
-    def _normalization_factor_even_dim(self, variances):
-        """Compute the normalization factor - even dimension."""
-        dim = self._space.dim
-        half_dim = (dim + 1) / 2
-        area = 2 * gs.pi**half_dim / math.gamma(half_dim)
-
-        def summand(k):
-            exp_arg = -((dim - 1 - 2 * k) ** 2) / 2 / variances
-            erf_arg_1 = (dim - 1 - 2 * k) * 1j / gs.sqrt(2 * variances)
-            erf_arg_2 = (gs.pi * variances - (dim - 1 - 2 * k) * 1j) / gs.sqrt(
-                2 * variances
-            )
-            sign = (-1.0) ** k
-            comb = gs.comb(dim - 1, k)
-            erf_terms = gs.imag(gs.erf(erf_arg_2) + gs.erf(erf_arg_1))
-            return sign * comb * gs.exp(exp_arg) * erf_terms
-
-        half_dim_2 = int((dim - 2) / 2)
-        if half_dim_2 > 0:
-            sum_term = gs.sum(gs.stack([summand(k)] for k in range(half_dim_2)))
-        else:
-            sum_term = summand(0)
-        coef = (
-            area
-            * (-1.0) ** half_dim_2
-            / 2 ** (dim - 2)
-            * gs.sqrt(gs.pi / 2 / variances)
-        )
-
-        return coef * sum_term
-
     def normalization_factor(self, variances):
-        """Return normalization factor of the Gaussian distribution.
+        r"""Return normalization factor of the Gaussian distribution.
+
+        The Gaussian distribution of standard deviation :math:`\sigma` has a
+        density proportional to :math:`\exp(-d(x, \mu)^2 / (2 \sigma^2))`,
+        as in :class:`~geomstats.learning.expectation_maximization.RiemannianEM`.
+        On the sphere of dimension :math:`d`, its normalization factor is
+
+        .. math::
+
+            Z(\sigma) = A_{d-1} \int_0^\pi e^{-r^2 / (2 \sigma^2)}
+            \sin^{d-1}(r) dr,
+
+        where :math:`A_{d-1}` is the area of the unit sphere of dimension
+        :math:`d - 1`. Writing :math:`\sin^{d-1}` with complex exponentials
+        gives a closed form with the error function of complex arguments.
 
         Parameters
         ----------
         variances : array-like, shape=[n,]
-            Variance of the distribution.
+            Standard deviations of the distributions.
 
         Returns
         -------
         norm_func : array-like, shape=[n,]
-            Normalisation factor for all given variances.
+            Normalisation factor for all given standard deviations.
         """
-        if self._space.dim % 2 == 0:
-            return self._normalization_factor_even_dim(variances)
-        return self._normalization_factor_odd_dim(variances)
+        dim = self._space.dim
+        power = dim - 1
+        area = 2 * math.pi ** (dim / 2) / math.gamma(dim / 2)
+
+        sum_term = 0.0
+        for k in range(power + 1):
+            freq = power - 2 * k
+            exp_term = gs.exp(-(freq**2) * variances**2 / 2)
+            erf_term = gs.erf(
+                (gs.pi - 1j * freq * variances**2) / (math.sqrt(2) * variances)
+            ) - gs.erf(-1j * freq * variances / math.sqrt(2))
+            sum_term = sum_term + (-1) ** k * math.comb(power, k) * exp_term * erf_term
+
+        integral = (
+            math.sqrt(math.pi / 2) * variances * gs.real(sum_term / (2j) ** power)
+        )
+        return area * integral
 
     def norm_factor_gradient(self, variances):
         """Compute the gradient of the normalization factor.
