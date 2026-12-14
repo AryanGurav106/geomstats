@@ -730,11 +730,12 @@ class HypersphereMetric(RiemannianMetric):
         dim = self._space.dim
         area = 2 * math.pi ** (dim / 2) / math.gamma(dim / 2)
 
-        # -- Gauss-Legendre quadrature on [0, upper]. The integrand is below
-        # -- exp(-72) of its scale beyond 12 standard deviations, so the
-        # -- interval is shortened for small sigma to keep the nodes where the
-        # -- mass is.
-        upper = gs.minimum(12.0 * variances, gs.pi)
+        # -- Gauss-Legendre quadrature on [0, upper]. The log of the integrand
+        # -- is concave with second derivative below -1 / sigma^2, and its
+        # -- maximum is below sigma * sqrt(d - 1). Past 12 more standard
+        # -- deviations it is below exp(-72) of its peak, so the interval is
+        # -- shortened for small sigma to keep the nodes where the mass is.
+        upper = gs.minimum((math.sqrt(dim - 1) + 12.0) * variances, gs.pi)
         nodes = gs.cast(gs.array(_GAUSS_LEGENDRE_NODES), variances.dtype)
         weights = gs.cast(gs.array(_GAUSS_LEGENDRE_WEIGHTS), variances.dtype)
         radii = upper[..., None] * nodes
