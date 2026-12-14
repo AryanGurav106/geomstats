@@ -10,6 +10,7 @@ import abc
 import logging
 import math
 
+import numpy as np
 from scipy.stats import beta
 
 import geomstats.algebra_utils as utils
@@ -453,6 +454,12 @@ class Hypersphere(LevelSet):
         ).sample(n_samples=n_samples)
 
 
+# -- Gauss-Legendre nodes and weights mapped from [-1, 1] to [0, 1] --
+_GAUSS_LEGENDRE_NODES, _GAUSS_LEGENDRE_WEIGHTS = np.polynomial.legendre.leggauss(128)
+_GAUSS_LEGENDRE_NODES = (_GAUSS_LEGENDRE_NODES + 1) / 2
+_GAUSS_LEGENDRE_WEIGHTS = _GAUSS_LEGENDRE_WEIGHTS / 2
+
+
 class HypersphereMetric(RiemannianMetric):
     """Class for the Hypersphere Metric."""
 
@@ -706,8 +713,9 @@ class HypersphereMetric(RiemannianMetric):
             \sin^{d-1}(r) dr,
 
         where :math:`A_{d-1}` is the area of the unit sphere of dimension
-        :math:`d - 1`. Writing :math:`\sin^{d-1}` with complex exponentials
-        gives a closed form with the error function of complex arguments.
+        :math:`d - 1`. The integral is computed with a Gauss-Legendre
+        quadrature, which stays accurate in high dimensions and only needs
+        real-valued operations, so it works with every backend and autodiff.
 
         Parameters
         ----------
@@ -720,21 +728,20 @@ class HypersphereMetric(RiemannianMetric):
             Normalisation factor for all given standard deviations.
         """
         dim = self._space.dim
-        power = dim - 1
         area = 2 * math.pi ** (dim / 2) / math.gamma(dim / 2)
 
-        sum_term = 0.0
-        for k in range(power + 1):
-            freq = power - 2 * k
-            exp_term = gs.exp(-(freq**2) * variances**2 / 2)
-            erf_term = gs.erf(
-                (gs.pi - 1j * freq * variances**2) / (math.sqrt(2) * variances)
-            ) - gs.erf(-1j * freq * variances / math.sqrt(2))
-            sum_term = sum_term + (-1) ** k * math.comb(power, k) * exp_term * erf_term
-
-        integral = (
-            math.sqrt(math.pi / 2) * variances * gs.real(sum_term / (2j) ** power)
-        )
+        # -- Gauss-Legendre quadrature on [0, upper]. The integrand is below
+        # -- exp(-72) of its scale beyond 12 standard deviations, so the
+        # -- interval is shortened for small sigma to keep the nodes where the
+        # -- mass is.
+        upper = gs.minimum(12.0 * variances, gs.pi)
+        nodes = gs.cast(gs.array(_GAUSS_LEGENDRE_NODES), variances.dtype)
+        weights = gs.cast(gs.array(_GAUSS_LEGENDRE_WEIGHTS), variances.dtype)
+        radii = upper[..., None] * nodes
+        integrand = gs.exp(-(radii**2) / (2 * variances[..., None] ** 2)) * gs.sin(
+            radii
+        ) ** (dim - 1)
+        integral = upper * gs.sum(weights * integrand, axis=-1)
         return area * integral
 
     def norm_factor_gradient(self, variances):

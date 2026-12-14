@@ -15,7 +15,7 @@ from geomstats.geometry.hypersphere import (
     VonMisesFisher,
 )
 from geomstats.test.parametrizers import DataBasedParametrizer
-from geomstats.test.test_case import assert_allclose, np_and_autograd_only
+from geomstats.test.test_case import assert_allclose
 from geomstats.test_cases.geometry.base import (
     DiffeomorphicManifoldTestCase,
     LevelSetTestCase,
@@ -310,17 +310,18 @@ class TestHypersphereRiemannianNormalFrechetMean(
     testing_data = HypersphereRiemannianNormalFrechetMeanTestData()
 
 
-@np_and_autograd_only
 @pytest.mark.parametrize(
-    "dim, expected",
+    "dim, sigmas, expected",
     [
-        (2, [1.446214216, 4.557318005, 9.021823155]),
-        (3, [1.549247159, 6.806048481, 14.27408419]),
-        (4, [1.551740256, 8.792437834, 19.10488028]),
-        (5, [1.462126348, 10.13659874, 22.56021332]),
+        (2, [0.5, 1.0, 2.0], [1.446214216, 4.557318005, 9.021823155]),
+        (3, [0.5, 1.0, 2.0], [1.549247159, 6.806048481, 14.27408419]),
+        (4, [0.5, 1.0, 2.0], [1.551740256, 8.792437834, 19.10488028]),
+        (5, [0.5, 1.0, 2.0], [1.462126348, 10.13659874, 22.56021332]),
+        (24, [0.5, 1.0, 1.99], [3.219895739e-4, 7.177350331e-3, 1.749924068e-2]),
+        (40, [0.05, 0.5, 2.0], [4.402135636e-37, 6.172065225e-10, 4.219282779e-08]),
     ],
 )
-def test_normalization_factor(dim, expected):
+def test_normalization_factor(dim, sigmas, expected):
     """Compare the normalization factor with a numerical integration.
 
     The expected values are the area of the unit sphere of dimension dim - 1
@@ -328,5 +329,5 @@ def test_normalization_factor(dim, expected):
     [0, pi], computed with scipy.integrate.quad.
     """
     metric = Hypersphere(dim).metric
-    result = metric.normalization_factor(gs.array([0.5, 1.0, 2.0]))
-    assert_allclose(result, gs.array(expected), rtol=1e-8)
+    result = metric.normalization_factor(gs.array(sigmas))
+    assert_allclose(result, gs.array(expected), rtol=1e-8, atol=0.0)
